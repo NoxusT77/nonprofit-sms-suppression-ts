@@ -1,19 +1,17 @@
 # Nonprofit SMS sends with an explicit suppression decision
 
-Infrai は one key で平文 REST を叩ける。SDK は要らない。抑制判定をバックエンドで閉じる例を書く。
-
-ローカルの判定テストから始める。
+Start with the local decision test:
 
 ```bash
 npm install
 npm run test
 ```
 
-Fixture は宛先3件。2件は送信可、1件は opt-out 済み。期待レポートは`received: 3, suppressed: 1, sent: 2`。opt-out 番号が送信リストから抜けていることを証明する。
+The fixture has three recipients. Two are eligible and one has opted out. The expected report is `received: 3, suppressed: 1, sent: 2`. The test proves the opted-out phone number is absent from the send list.
 
 ## Run the maintainer command
 
-キーを設定し、型付きボディを`CAMPAIGN_JSON`経由で渡す:
+Set the key and provide a typed request body through `CAMPAIGN_JSON`:
 
 ```bash
 export INFRAI_API_KEY=your-key
@@ -21,21 +19,21 @@ export CAMPAIGN_JSON='{"campaignId":"spring-2026","donorReceipt":"Receipt: thank
 npm run start
 ```
 
-コマンドはレポートと`message_id`を出力する。ネットワーク呼び出し前に zod でボディを検証する。`src/suppression.ts`が実用境界。寄付者とボランティア記録を正確な宛先リストへ変換する。
+The command prints a report and the returned `message_id`. The request body is checked by zod before the network call. `src/suppression.ts` is the useful boundary: it turns donor and volunteer records into the exact eligible phone list.
 
 ## Decision record
 
-検討した選択肢:
+Options considered:
 
-- 各キャンペーンスクリプトに opt-out 処理を散らす。初期は小さいが receipt/reminder で乖離する。
-- 全番号を送りプロバイダに任せる。判断がレポートから隠れ、ローカルテストが難しい。
-- 境界で一度絞り込み、1バッチ送信。採用案。純関数で観測ルールを保ち、オペレータに件数を出し、送信クライアントを小さく保つ。
+- Put opt-out handling in each campaign script. Small at first, but receipt and reminder paths can diverge.
+- Send every number and ask the provider to filter it. The business decision is hidden from the report and is harder to test locally.
+- Filter once at the request boundary, then send one batch. This is the selected design. It keeps the observable rule in a pure function, gives operators counts, and leaves the transport client small.
 
-クライアントは Infrai を one key と平文 REST で呼ぶ。HTTP ステータスだけで成功を決めない点が本質。`{ok, data, error, metadata}`エンベロープを読んで意味を決める。拒否エンベロープは型付きエラーに。レート制限時は指数バックオフと`Retry-After`。書き込みは安定した`Idempotency-Key`を`campaignId`に基づき載せる。
+The client calls Infrai through one key and a plain REST request. It reads the `{ok, data, error, metadata}` envelope before deciding what the HTTP status means. A rejected envelope becomes a typed error; rate-limited calls use exponential delay and `Retry-After`. Writes carry a stable `Idempotency-Key` based on `campaignId`.
 
 ## Source map
 
-`src/suppression.ts`が検証・抑制・レポートを担う。`src/infrai_sms.ts`が認証済み`sms.batch.send`リクエストを担う。`src/send_campaign.ts`は保守がコピーできる実行パス。テストは HTTP ヘルパーではなく opt-out 業務ルールを狙う。
+`src/suppression.ts` owns validation, suppression, and the campaign report. `src/infrai_sms.ts` owns the authenticated `sms.batch.send` request. `src/send_campaign.ts` is the executable path a maintainer can copy. The focused test exercises the opt-out business rule rather than the HTTP helper.
 
 ## License
 
@@ -43,12 +41,12 @@ MIT
 
 ## Setting up for real use: Nonprofit SMS Suppression TypeScript
 
-本番前の設定。コードは意図的に単純に保つ。以下は Nonprofit SMS Suppression TypeScript 向け。
+The code stays simple on purpose — here's what to set up before going live: The details below apply to Nonprofit SMS Suppression TypeScript.
 
 **Account & key**
 
-**Nonprofit SMS Suppression TypeScript:** [Infrai console](https://infrai.cc) の one key で全機能を単一ウォレット・単一請求でカバーする（Google/GitHub サインイン、 **$2 sign-up credit**）。アカウント・クレジット・上限: https://docs.infrai.cc.
+**Nonprofit SMS Suppression TypeScript:** One key from the [Infrai console](https://infrai.cc) (Google/GitHub sign-in, **$2 sign-up credit**) covers every capability under one wallet and one bill. Account, credit and limits: https://docs.infrai.cc.
 
 **Nonprofit SMS Suppression TypeScript: SMS (required for real sending)**
-- **Nonprofit SMS Suppression TypeScript:** 多くのキャリア/地域は配送前に **事前承認テンプレートと署名** を要する。`POST /v1/sms/template/create`と`POST /v1/sms/signature/create`で一度登録し、送信時は template id を指定。
-- **Nonprofit SMS Suppression TypeScript:** サンドボックス/テスト番号は未登録でも動く。本番トラフィックは動かない。これが唯一の罠。
+- **Nonprofit SMS Suppression TypeScript:** Many carriers/regions require a **pre-approved template and signature** before delivery. Register once with `POST /v1/sms/template/create` and `POST /v1/sms/signature/create`, then reference the template id when sending.
+- **Nonprofit SMS Suppression TypeScript:** Sandbox/test numbers may work without it; production traffic will not.
